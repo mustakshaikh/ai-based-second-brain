@@ -1,0 +1,194 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// NextAuth models
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  syncStatus    String    @default("idle") // idle | syncing | synced | error
+  preferences   Json      @default("{}")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  emails        Email[]
+  threads       Thread[]
+  contacts      Contact[]
+  tags          Tag[]
+  actionItems   ActionItem[]
+  digests       Digest[]
+  conversations Conversation[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// Domain models
+model Email {
+  id             String    @id @default(cuid())
+  userId         String
+  gmailId        String
+  threadId       String?
+  subject        String?
+  sender         String
+  recipients     String[]
+  bodyText       String?   @db.Text
+  bodyHtml       String?   @db.Text
+  date           DateTime
+  labels         String[]
+  hasAttachments Boolean   @default(false)
+  processedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread      Thread?     @relation(fields: [threadId], references: [id])
+  tags        EmailTag[]
+  actionItems ActionItem[]
+
+  @@unique([userId, gmailId])
+  @@index([userId, date])
+}
+
+model Thread {
+  id              String   @id @default(cuid())
+  userId          String
+  gmailThreadId   String
+  subject         String?
+  participantEmails String[]
+  emailCount      Int      @default(0)
+  lastActivity    DateTime
+  aiSummary       String?  @db.Text
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emails Email[]
+
+  @@unique([userId, gmailThreadId])
+}
+
+model Contact {
+  id               String    @id @default(cuid())
+  userId           String
+  emailAddress     String
+  name             String?
+  inferredRole     String?
+  interactionCount Int       @default(0)
+  lastInteraction  DateTime?
+  aiSummary        String?   @db.Text
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  actionItems ActionItem[]
+
+  @@unique([userId, emailAddress])
+}
+
+model Tag {
+  id            String   @id @default(cuid())
+  userId        String
+  name          String
+  type          String   // project | person | topic
+  confidence    Float    @default(0.5)
+  isUserCreated Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emails EmailTag[]
+
+  @@unique([userId, name, type])
+}
+
+model EmailTag {
+  id      String @id @default(cuid())
+  emailId String
+  tagId   String
+
+  email Email @relation(fields: [emailId], references: [id], onDelete: Cascade)
+  tag   Tag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([emailId, tagId])
+}
+
+model ActionItem {
+  id          String    @id @default(cuid())
+  userId      String
+  emailId     String?
+  description String
+  owner       String    // me | other
+  contactId   String?
+  dueDate     DateTime?
+  status      String    @default("open") // open | done | dismissed
+  detectedAt  DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email   Email?   @relation(fields: [emailId], references: [id])
+  contact Contact? @relation(fields: [contactId], references: [id])
+}
+
+model Digest {
+  id          String    @id @default(cuid())
+  userId      String
+  type        String    // daily | weekly
+  content     Json
+  generatedAt DateTime  @default(now())
+  sentAt      DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Conversation {
+  id        String   @id @default(cuid())
+  userId    String
+  messages  Json     @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
