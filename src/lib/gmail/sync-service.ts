@@ -3,7 +3,12 @@ import { getValidAccessToken } from "./token-manager";
 import { fetchMessages, fetchMessagesBatch } from "./client";
 import type { SyncResult, ParsedEmail } from "@/types";
 
-const SYNC_LIMIT = 1000;
+function getSyncAfterDate(): string {
+  const d = new Date();
+  d.setMonth(d.getMonth() - 5);
+  // Gmail query format: YYYY/MM/DD
+  return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
+}
 
 export async function syncEmails(
   userId: string,
@@ -29,10 +34,11 @@ export async function syncEmails(
     // Get valid access token
     const accessToken = await getValidAccessToken(userId);
 
-    // Fetch message list
+    // Fetch message list (last 5 months)
     const { messages, nextPageToken } = await fetchMessages(accessToken, {
       maxResults: 100,
       pageToken: options?.pageToken,
+      query: `after:${getSyncAfterDate()}`,
     });
 
     if (messages.length === 0) {
@@ -53,14 +59,9 @@ export async function syncEmails(
     // Upsert emails and threads
     await upsertEmails(userId, parsedEmails);
 
-    // Check if we've hit the sync limit
-    const totalEmails = await prisma.email.count({ where: { userId } });
-    const limitReached = totalEmails >= SYNC_LIMIT;
+    const status = nextPageToken ? "syncing" : "synced";
 
-    const effectiveNextPageToken = limitReached ? null : nextPageToken;
-    const status = effectiveNextPageToken ? "syncing" : "synced";
-
-    if (!effectiveNextPageToken) {
+    if (!nextPageToken) {
       await prisma.user.update({
         where: { id: userId },
         data: { syncStatus: "synced" },
@@ -69,7 +70,7 @@ export async function syncEmails(
 
     return {
       emailsProcessed: parsedEmails.length,
-      nextPageToken: effectiveNextPageToken,
+      nextPageToken,
       status,
     };
   } catch (error) {
