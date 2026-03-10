@@ -65,7 +65,7 @@ export function SyncStatusPanel() {
         // Continue pagination if there's more
         if (data.nextPageToken) {
           // Small delay to avoid hammering the API
-          setTimeout(() => startSync(data.nextPageToken!), 500);
+          setTimeout(() => startSync(data.nextPageToken!), 2000);
         } else {
           fetchStatus();
         }

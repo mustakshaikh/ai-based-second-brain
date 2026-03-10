@@ -1,10 +1,26 @@
 import { type NextAuthOptions } from "next-auth";
+import type { Adapter, AdapterAccount } from "next-auth/adapters";
 import GoogleProvider from "next-auth/providers/google";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/db/prisma";
 
+function stripUnknownFields(adapter: Adapter): Adapter {
+  const original = adapter.linkAccount;
+  adapter.linkAccount = (account: AdapterAccount) => {
+    // Remove fields that Google sends but our schema doesn't have
+    const { refresh_token_expires_in, ...rest } = account as AdapterAccount & {
+      refresh_token_expires_in?: number;
+    };
+    void refresh_token_expires_in;
+    return original!(rest);
+  };
+  return adapter;
+}
+
 export const authOptions: NextAuthOptions = {
-  adapter: PrismaAdapter(prisma) as NextAuthOptions["adapter"],
+  adapter: stripUnknownFields(
+    PrismaAdapter(prisma) as Adapter
+  ) as NextAuthOptions["adapter"],
   providers: [
     GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID!,

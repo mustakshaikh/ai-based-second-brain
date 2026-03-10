@@ -43,7 +43,7 @@ export async function fetchMessage(accessToken: string, messageId: string) {
 export async function fetchMessagesBatch(
   accessToken: string,
   messageIds: string[],
-  batchSize = 50
+  batchSize = 20
 ): Promise<ParsedEmail[]> {
   const results: ParsedEmail[] = [];
 
@@ -51,7 +51,7 @@ export async function fetchMessagesBatch(
     const batch = messageIds.slice(i, i + batchSize);
 
     const settled = await Promise.allSettled(
-      batch.map((id) => fetchMessage(accessToken, id))
+      batch.map((id) => fetchMessageWithRetry(accessToken, id))
     );
 
     for (const result of settled) {
@@ -59,7 +59,37 @@ export async function fetchMessagesBatch(
         results.push(parseGmailMessage(result.value));
       }
     }
+
+    // Pause between batches to stay within rate limits
+    if (i + batchSize < messageIds.length) {
+      await sleep(1000);
+    }
   }
 
   return results;
+}
+
+async function fetchMessageWithRetry(
+  accessToken: string,
+  messageId: string,
+  maxRetries = 3
+) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fetchMessage(accessToken, messageId);
+    } catch (error: unknown) {
+      const status = (error as { status?: number }).status;
+      if ((status === 429 || status === 403) && attempt < maxRetries) {
+        // Exponential backoff: 2s, 4s, 8s
+        await sleep(2000 * Math.pow(2, attempt));
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new Error("Max retries exceeded");
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

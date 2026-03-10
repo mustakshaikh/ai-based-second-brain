@@ -3,6 +3,8 @@ import { getValidAccessToken } from "./token-manager";
 import { fetchMessages, fetchMessagesBatch } from "./client";
 import type { SyncResult, ParsedEmail } from "@/types";
 
+const SYNC_LIMIT = 1000;
+
 export async function syncEmails(
   userId: string,
   options?: { pageToken?: string }
@@ -51,8 +53,14 @@ export async function syncEmails(
     // Upsert emails and threads
     await upsertEmails(userId, parsedEmails);
 
-    const status = nextPageToken ? "syncing" : "synced";
-    if (!nextPageToken) {
+    // Check if we've hit the sync limit
+    const totalEmails = await prisma.email.count({ where: { userId } });
+    const limitReached = totalEmails >= SYNC_LIMIT;
+
+    const effectiveNextPageToken = limitReached ? null : nextPageToken;
+    const status = effectiveNextPageToken ? "syncing" : "synced";
+
+    if (!effectiveNextPageToken) {
       await prisma.user.update({
         where: { id: userId },
         data: { syncStatus: "synced" },
@@ -61,7 +69,7 @@ export async function syncEmails(
 
     return {
       emailsProcessed: parsedEmails.length,
-      nextPageToken,
+      nextPageToken: effectiveNextPageToken,
       status,
     };
   } catch (error) {
