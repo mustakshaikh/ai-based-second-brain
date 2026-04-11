@@ -44,18 +44,24 @@ export const authOptions: NextAuthOptions = {
     },
     async signIn({ account }) {
       if (account?.provider === "google" && account.access_token) {
-        // Persist tokens on sign-in (handles token refresh on re-auth)
-        await prisma.account.updateMany({
+        // Update tokens if account already exists (re-auth)
+        const existing = await prisma.account.findFirst({
           where: {
             provider: account.provider,
             providerAccountId: account.providerAccountId,
           },
-          data: {
-            access_token: account.access_token,
-            refresh_token: account.refresh_token ?? undefined,
-            expires_at: account.expires_at ?? undefined,
-          },
         });
+        if (existing) {
+          await prisma.account.update({
+            where: { id: existing.id },
+            data: {
+              access_token: account.access_token,
+              refresh_token: account.refresh_token ?? existing.refresh_token,
+              expires_at: account.expires_at ?? undefined,
+            },
+          });
+        }
+        // If no existing account, PrismaAdapter.linkAccount will create it
       }
       return true;
     },
